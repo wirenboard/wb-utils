@@ -108,3 +108,13 @@ if [[ ! -f "$IMAGEUPDATE_DIR/$KERNEL_IMAGE" ]] || [[ ! -f "$IMAGEUPDATE_DIR/boot
     echo "bootlet is not found, something went wrong"
     exit 1
 fi
+
+# wb-initramfs >= 1.6.3 (-fsX.Y.Z in the bootlet version) no longer fills the Debug USB RAM disk
+BOOTLET_PACKAGE=$(dpkg -S "$IMAGEUPDATE_DIR/$KERNEL_IMAGE" 2>/dev/null | cut -d: -f1)
+INITRAMFS_VERSION=""
+if [[ -n "$BOOTLET_PACKAGE" ]]; then
+    INITRAMFS_VERSION=$(dpkg-query -W -f='${Version}' "$BOOTLET_PACKAGE" | sed -n 's/.*-fs\([0-9.]*\).*/\1/p')
+fi
+if [[ -n "$INITRAMFS_VERSION" ]] && dpkg --compare-versions "$INITRAMFS_VERSION" ge 1.6.3; then
+    echo -n "+bootlet-sparse-ramdisk " >> $IMAGEUPDATE_DIR/firmware-compatible
+fi

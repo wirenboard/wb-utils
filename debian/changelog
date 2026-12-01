@@ -1,3 +1,19 @@
+wb-utils (4.30.3) stable; urgency=medium
+
+  * FIT images whose bootlet creates the Debug USB RAM disk as a sparse file
+    (wb-initramfs >= 1.6.3) declare the bootlet-sparse-ramdisk feature.
+    Older trixie bootlets fill it with zeros, and flashing by the FW button
+    on WB7/WB8 runs out of memory
+  * Replace a factory FIT without the fix on factory reset with such a FIT
+  * WB7/WB8: on installation, replace a trixie factory FIT without the fix
+    by the latest stable FIT once it has the fix, as fix-broken-fit.sh does
+    for broken FITs
+  * Extended rootfs: put the recovery FIT onto the new rootfs right after
+    repartitioning, as unextend does. Before, it was stored only at the end,
+    and a failed extend left the controller without a factory FIT
+
+ -- Ekaterina Volkova <ekaterina.volkova@wirenboard.com>  Tue, 01 Dec 2026 15:23:03 +0300
+
 wb-utils (4.30.2) stable; urgency=medium
 
   * Update LICENSE: Wiren Board as the copyright holder,

@@ -481,6 +481,23 @@ ensure_extended_rootfs_parttable() {
     yes | mkfs.ext4 -L "reserved" -O ^has_journal -E stride=2,stripe-width=1024 -b 4096 "$EXT_RESERVED_PART" || \
         info "WARNING: failed to create filesystem on reserved partition, leaving it empty"
 
+    # Brick-safety, as in ensure_single_rootfs_parttable: the old factory FIT is wiped,
+    # store the recovery FIT before extracting rootfs (cleanup_rootfs keeps /mnt/data)
+    info "Stashing recovery FIT onto the new rootfs partition"
+    local rootfs_mnt stash_fit
+    rootfs_mnt=$(mktemp -d)
+    stash_fit="$rootfs_mnt/mnt/data/.wb-restore/factoryreset.fit"
+    if mount -t ext4 "$EXT_ROOTFS_PART" "$rootfs_mnt" &&
+        mkdir -p "$(dirname "$stash_fit")" && cp "$FIT" "$stash_fit" && sync; then
+        if fw_compatible "fit-immutable-support"; then
+            chattr +i "$stash_fit" || info "WARNING: failed to set immutable attr on stashed factoryreset.fit"
+        fi
+    else
+        info "WARNING: failed to stash recovery FIT onto the new rootfs partition"
+    fi
+    umount "$rootfs_mnt" >/dev/null 2>&1 || true
+    rmdir "$rootfs_mnt" 2>/dev/null || true
+
     info "Repartition is done!"
 }
 
@@ -1514,7 +1531,12 @@ fi
 if flag_set copy-to-factory; then
     copy_this_fit_to_factory
 elif flag_set factoryreset; then
-    update_current_factory_fit_if_not_compatible "single-rootfs wb8-debug-network-update-fix wrong-ab-layout-fix uboot-dynamic-env"
+    factory_fit_features="single-rootfs wb8-debug-network-update-fix wrong-ab-layout-fix uboot-dynamic-env"
+    # replace a factory FIT whose bootlet fills the Debug USB RAM disk
+    if fw_compatible bootlet-sparse-ramdisk; then
+        factory_fit_features="$factory_fit_features bootlet-sparse-ramdisk"
+    fi
+    update_current_factory_fit_if_not_compatible "$factory_fit_features"
 fi
 
 info "Switching to new rootfs"
