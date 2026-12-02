@@ -11,6 +11,9 @@ wb-utils (4.30.3) stable; urgency=medium
   * Extended rootfs: put the recovery FIT onto the new rootfs right after
     repartitioning, as unextend does. Before, it was stored only at the end,
     and a failed extend left the controller without a factory FIT
+  * Bootlet kernel before 5.15 (WB6/WB7): remove orphan_file from the rootfs
+    and data partitions before mounting them. A newer kernel leaves them
+    orphan_present after a power loss, and the old one refused to mount them
 
  -- Ekaterina Volkova <ekaterina.volkova@wirenboard.com>  Tue, 01 Dec 2026 15:23:03 +0300
 
