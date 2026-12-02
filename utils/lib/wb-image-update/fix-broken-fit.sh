@@ -55,20 +55,31 @@ fi
 
 # Trixie bootlets of WB7/WB8 before wb-initramfs 1.6.3 fill the Debug USB RAM disk with zeros,
 # and FW button flashing runs out of memory: replace such a factory FIT once latest.fit is fixed
-replace_factory_fit_with_old_bootlet() {
+fit_header_has() {
+    # FIT root properties (release-target, firmware-compatible) are in the first bytes
+    head -c 4096 | tr '\0' '\n' | grep -aqF -- "$1"
+}
+
+replace_factory_fit_filling_ramdisk() {
     local url="https://fw-releases.wirenboard.com/fit_image/stable/$1/latest.fit"
     local fit="/mnt/data/.wb-restore/factoryreset.fit"
     local feature="+bootlet-sparse-ramdisk "
+    # wget waits for a silent server for hours by default, and this is postinst
+    local wget=(wget --timeout=15)
 
-    # FIT root properties (target, firmware-compatible) are in the first bytes
     [ -e "$fit" ] || return 0
-    head -c 4096 "$fit" | tr '\0' '\n' | grep -aq -- "$feature" && return 0
-    head -c 4096 "$fit" | tr '\0' '\n' | grep -aq "/trixie" || return 0
-    wget -q -O - --header="Range: bytes=0-4095" "$url" | head -c 4096 | tr '\0' '\n' | grep -aq -- "$feature" || return 0
+    fit_header_has "$feature" < "$fit" && return 0
+    fit_header_has "/trixie" < "$fit" || return 0
+    "${wget[@]}" --tries=1 -q -O - --header="Range: bytes=0-4095" "$url" | fit_header_has "$feature" || return 0
 
     echo "Factory FIT bootlet fills the Debug USB RAM disk, downloading a fixed one"
-    wget -O "${fit}.new" "${url}?bootlet&serial=$(wb-gen-serial -s)" || { rm -f "${fit}.new"; return 1; }
-    if [ "$(md5sum < "${fit}.new" | cut -d' ' -f1)" != "$(wget -q -O - "${url}.md5" | cut -d' ' -f1)" ]; then
+    # the new FIT lies next to the old one until it is checked
+    if [ "$(df -k --output=avail "$fit" | tail -1)" -lt $(($(du -k "$fit" | cut -f1) + 51200)) ]; then
+        echo "Not enough space on /mnt/data, keeping the factory FIT"
+        return 1
+    fi
+    "${wget[@]}" --tries=3 -O "${fit}.new" "${url}?bootlet&serial=$(wb-gen-serial -s)" || { rm -f "${fit}.new"; return 1; }
+    if [ "$(md5sum < "${fit}.new" | cut -d' ' -f1)" != "$("${wget[@]}" --tries=1 -q -O - "${url}.md5" | cut -d' ' -f1)" ]; then
         rm -f "${fit}.new"
         echo "Downloaded FIT is corrupted, keeping the factory FIT"
         return 1
@@ -83,7 +94,7 @@ replace_factory_fit_with_old_bootlet() {
 }
 
 if of_machine_match "wirenboard,wirenboard-8xx"; then
-    replace_factory_fit_with_old_bootlet 8x
+    replace_factory_fit_filling_ramdisk 8x
 elif of_machine_match "wirenboard,wirenboard-7xx" || of_machine_match "wirenboard,wirenboard-720"; then
-    replace_factory_fit_with_old_bootlet 7x
+    replace_factory_fit_filling_ramdisk 7x
 fi

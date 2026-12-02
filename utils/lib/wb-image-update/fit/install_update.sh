@@ -388,9 +388,11 @@ remove_orphan_file_for_old_kernel() {
 
     for part in "$ROOTFS1_PART" "$ROOTFS2_PART" "$DATA_PART"; do
         [[ -b "$part" ]] || continue
-        dumpe2fs -h "$part" 2>/dev/null | grep -q "^Filesystem features:.* orphan_file" || continue
+        # dumpe2fs before 1.47 (bullseye bootlets) prints orphan_file as FEATURE_C12
+        dumpe2fs -h "$part" 2>/dev/null |
+            grep -Eq "^Filesystem features:.* (orphan_file|FEATURE_C12)( |$)" || continue
         if grep -q "^$part " /proc/mounts; then
-            info "WARNING: $part is mounted, can't remove orphan_file from it"
+            info "$part has orphan_file, but it is mounted already: leaving it as is"
             continue
         fi
 
@@ -511,25 +513,11 @@ ensure_extended_rootfs_parttable() {
     }
 
     info "Creating filesystem on reserved partition"
-    yes | mkfs.ext4 -L "reserved" -O ^has_journal -E stride=2,stripe-width=1024 -b 4096 "$EXT_RESERVED_PART" || \
+    yes | mkfs.ext4 -L "reserved" -O ^has_journal,^orphan_file -E stride=2,stripe-width=1024 -b 4096 "$EXT_RESERVED_PART" || \
         info "WARNING: failed to create filesystem on reserved partition, leaving it empty"
 
-    # Brick-safety, as in ensure_single_rootfs_parttable: the old factory FIT is wiped,
-    # store the recovery FIT before extracting rootfs (cleanup_rootfs keeps /mnt/data)
-    info "Stashing recovery FIT onto the new rootfs partition"
-    local rootfs_mnt stash_fit
-    rootfs_mnt=$(mktemp -d)
-    stash_fit="$rootfs_mnt/mnt/data/.wb-restore/factoryreset.fit"
-    if mount -t ext4 "$EXT_ROOTFS_PART" "$rootfs_mnt" &&
-        mkdir -p "$(dirname "$stash_fit")" && cp "$FIT" "$stash_fit" && sync; then
-        if fw_compatible "fit-immutable-support"; then
-            chattr +i "$stash_fit" || info "WARNING: failed to set immutable attr on stashed factoryreset.fit"
-        fi
-    else
-        info "WARNING: failed to stash recovery FIT onto the new rootfs partition"
-    fi
-    umount "$rootfs_mnt" >/dev/null 2>&1 || true
-    rmdir "$rootfs_mnt" 2>/dev/null || true
+    # Brick-safety: the factory FIT is gone with the data partition, store this one right away
+    update_current_factory_fit_if_not_compatible ""
 
     info "Repartition is done!"
 }
