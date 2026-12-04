@@ -1,3 +1,10 @@
+wb-utils (4.30.3) stable; urgency=medium
+
+  * Mark FIT images whose bootlet does not fill the Debug USB RAM disk
+    (wb-initramfs >= 1.6.3) with the bootlet-sparse-ramdisk feature
+
+ -- Ekaterina Volkova <ekaterina.volkova@wirenboard.com>  Thu, 03 Dec 2026 15:45:00 +0300
+
 wb-utils (4.30.2) stable; urgency=medium
 
   * Update LICENSE: Wiren Board as the copyright holder,
