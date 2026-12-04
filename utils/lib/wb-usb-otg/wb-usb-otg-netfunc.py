@@ -184,13 +184,17 @@ class NetFunc:
         self.udc = udc
         self.st = st
         self.net = None  # active network function: "rndis" | "ecm"
-        # A previous instance may have left the medium in: read the truth from configfs.
-        self.medium = bool(read(f"{G}/functions/{MSC_FUNCTION}/lun.0/file"))
         self.rndis_final = False  # ECM was tried and failed: stay on RNDIS until unplugged
         self.rx0 = 0  # rx_packets of the active netdev before the host configured us
         self.saw_reset = False  # a non-configured UDC state was seen since the last bind
 
     # --- configfs -----------------------------------------------------------------
+
+    @property
+    def medium(self):
+        """Read from configfs every time: the host ejects the medium itself (macOS "Eject"),
+        and a previous daemon instance may have left it in."""
+        return bool(read(f"{G}/functions/{MSC_FUNCTION}/lun.0/file"))
 
     def set_medium(self, inserted):
         if inserted == self.medium:
@@ -204,7 +208,6 @@ class NetFunc:
                 write(f"{lun}/forced_eject", "1")
             else:
                 write(f"{lun}/file", "")
-            self.medium = inserted
         except OSError as e:
             log(f"lun.0/file: {e}")
 

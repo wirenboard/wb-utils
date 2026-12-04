@@ -276,7 +276,8 @@ class ConfigfsTests(unittest.TestCase):
     def bind(self, g, net, udc_writes=None):
         with patch.object(dyn, "G", str(g)):
             nf = dyn.NetFunc("udc0", None)
-        nf.medium = True  # a previous layout had the medium in: bind() must eject it first
+        # a previous layout had the medium in: bind() must eject it first
+        (g / "functions/mass_storage.usb0/lun.0/file").write_text("/img\n")
         real_write = dyn.write
         writes = []
 
@@ -345,6 +346,17 @@ class ConfigfsTests(unittest.TestCase):
                 self.assertEqual((g / "functions/mass_storage.usb0/lun.0/file").read_text(), "/img")
                 nf.set_medium(False)
                 self.assertEqual((g / "functions/mass_storage.usb0/lun.0/file").read_text(), "")
+
+    def test_medium_ejected_by_the_host_is_inserted_again(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            g = self.make_tree(tmp)
+            lun = g / "functions/mass_storage.usb0/lun.0/file"
+            with patch.object(dyn, "G", str(g)), patch.object(dyn, "IMAGE_FILE", "/img"):
+                nf = dyn.NetFunc("udc0", None)
+                nf.set_medium(True)
+                lun.write_text("")  # macOS "Eject": the kernel closes the backing file
+                nf.set_medium(True)
+                self.assertEqual(lun.read_text(), "/img")
 
 
 class HelperTests(unittest.TestCase):
