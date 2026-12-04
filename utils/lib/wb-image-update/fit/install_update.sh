@@ -481,6 +481,9 @@ ensure_extended_rootfs_parttable() {
     yes | mkfs.ext4 -L "reserved" -O ^has_journal -E stride=2,stripe-width=1024 -b 4096 "$EXT_RESERVED_PART" || \
         info "WARNING: failed to create filesystem on reserved partition, leaving it empty"
 
+    # Brick-safety: the factory FIT is gone with the data partition, store this one right away
+    update_current_factory_fit_if_not_compatible ""
+
     info "Repartition is done!"
 }
 
