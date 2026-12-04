@@ -1,3 +1,15 @@
+wb-utils (4.30.4) stable; urgency=medium
+
+  * Add unit tests (bats) for install_update.sh and wb-watch-update, run on
+    package build: layout detection, downgrade check, flags files, external
+    script, web update hand-off, factory FIT bookkeeping, repartition choice,
+    dispatch of the main flow
+  * install_update.sh, wb-watch-update: can be sourced for their functions
+    only; WEBUPD_DIR and OS_RELEASE_FILE can be overridden from the
+    environment (hooks for the tests, no change in normal operation)
+
+ -- Ekaterina Volkova <ekaterina.volkova@wirenboard.com>  Fri, 04 Dec 2026 11:15:00 +0300
+
 wb-utils (4.30.2) stable; urgency=medium
 
   * Update LICENSE: Wiren Board as the copyright holder,
