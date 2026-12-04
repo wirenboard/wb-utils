@@ -6,6 +6,7 @@ wb-utils (4.30.3) stable; urgency=medium
     flashing; in the FW button mode reboot to go on under the new bootlet.
     Without free space for it the factory FIT is kept
   * Extended rootfs: store the recovery FIT right after repartitioning
+  * Bootlet on the 5.10 kernel: remove orphan_file before mounting
 
  -- Ekaterina Volkova <ekaterina.volkova@wirenboard.com>  Thu, 03 Dec 2026 15:45:00 +0300
 
