@@ -48,7 +48,7 @@ setup_usb() {
 
     echo "fedcba9876543210" > ${USBGADGET_CONFIG}/strings/0x409/serialnumber
     echo "Wirenboard" > ${USBGADGET_CONFIG}/strings/0x409/manufacturer
-    echo "WB7 Debug Network" > ${USBGADGET_CONFIG}/strings/0x409/product
+    echo "Wiren Board Debug Network" > ${USBGADGET_CONFIG}/strings/0x409/product
 
     mkdir ${USBGADGET_CONFIG}/configs/c.1
     echo 250 > ${USBGADGET_CONFIG}/configs/c.1/MaxPower
