@@ -1133,8 +1133,10 @@ copy_this_fit_to_factory() {
     sync
 }
 
+# $2 = "if-room": keep the factory FIT when the partition has no room for the replacement
 update_current_factory_fit_if_not_compatible() {
     local fit_compat_features=$1
+    local only_if_room=$2
     local mnt prefix factory_fit
     # shellcheck disable=SC2046
     set -- $(mount_data_dir) || fatal "Unable to mount data partition"
@@ -1166,13 +1168,27 @@ update_current_factory_fit_if_not_compatible() {
         FIT="$factory_fit" fw_compatible "$feature" || features_unsupported="$features_unsupported $feature"
         fw_compatible "$feature" || die "$feature is required, but not supported in $FIT! Choose another FIT"
     done
+    if [[ -n "$features_unsupported" && -n "$only_if_room" ]]; then
+        # the old factory FIT is copied aside and this one is written in its place
+        local free_kb need_kb
+        free_kb=$(df -Pk "$mnt" | awk 'NR==2 {print $4}')
+        need_kb=$(($(du -k "$factory_fit" | cut -f1) + $(du -k "$FIT" | cut -f1)))
+        if ((free_kb < need_kb)); then
+            info "WARNING: $free_kb KB free, $need_kb KB needed to replace the factory FIT: keeping the old one"
+            umount "$mnt" || true
+            return
+        fi
+    fi
     if [[ -n "$features_unsupported" ]]; then
         info "Storing this update as factory FIT to use as bootlet (supports $fit_compat_features)"
         info "Old factory FIT will be kept as factoryreset.original.fit and will still be used to restore firmware"
 
+        # rootfs is most of the FIT: do not put a damaged file in place of a working factory FIT
+        fit_blob_verify_hash rootfs || fatal "rootfs blob hash verification failed"
         cp "$factory_fit" "$original_factory_fit"
         sync
         copy_this_fit_to_factory
+        FACTORY_FIT_REPLACED=y
     else
         info "Current factory FIT supports: $fit_compat_features, keeping it"
     fi
@@ -1426,6 +1442,22 @@ if flag_set from-initramfs; then
 fi
 
 check_firmware_compatible
+
+# The bootlet of the factory FIT may fill the Debug USB RAM disk, and then this very installation
+# stalls or is killed for lack of memory. Replace such a factory FIT before anything else is
+# changed on the eMMC and reboot: the update started again runs under the fixed bootlet. Only the
+# FW button mode runs the bootlet of the factory FIT, the other modes take it from this FIT.
+# A factory reset must work on a full partition too: without room for the replacement the factory
+# FIT stays as it is, and the reset goes on under its bootlet.
+if flag_set from-initramfs && flag_set factoryreset && fw_compatible bootlet-sparse-ramdisk &&
+    { flag_set force-compatible || check_compatible; }; then
+    update_current_factory_fit_if_not_compatible "bootlet-sparse-ramdisk" if-room
+    if [[ -n "$FACTORY_FIT_REPLACED" ]] && grep -q "bootmode=update_auto" /proc/cmdline; then
+        info "Factory FIT is replaced, nothing is installed yet: start the firmware update once more"
+        trap_add maybe_reboot EXIT
+        exit 0
+    fi
+fi
 
 if flag_set factoryreset; then
     if ! flag_set from-initramfs; then
