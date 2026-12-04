@@ -10,7 +10,7 @@ wb-utils (4.31.0) stable; urgency=medium
   * wb-usb-otg: drop the 15-debug-network dispatcher; the shared connection now
     lives on the bridge and leases are keyed by the fixed host MAC in wb-configs
 
- -- Evgeny Boger <boger@wirenboard.com>  Sun, 06 Sep 2026 12:35:30 +0300
+ -- Ilya Titov <ilya.titov@wirenboard.com>  Fri, 04 Dec 2026 10:15:20 +0300
 
 wb-utils (4.30.2) stable; urgency=medium
 
