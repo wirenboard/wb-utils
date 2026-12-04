@@ -13,10 +13,11 @@ How: the gadget enumerates as RNDIS + mass storage. A host with an RNDIS driver
 (DHCP, ICMPv6) within about a second of SET_CONFIGURATION; a fresh Windows 11 install
 needs ~1.3 s. Without evidence for PROBE_SECONDS of awake time the gadget re-enumerates
 as CDC ECM; if the host stays silent there too for ECM_SECONDS (Linux without DHCP and
-IPv6), or configures the ECM layout without ever activating it (Windows, which has no
-ECM driver), it goes back to RNDIS and stays there, so the pre-existing behaviour is the
-worst case. The evidence check runs again after every re-configuration (bus reset,
-resume), so a host that stopped talking is not left on a dead function.
+IPv6), does not activate the ECM layout within ACTIVATE_SECONDS of configuring it
+(Windows, which has no ECM driver) or does not configure it at all, it goes back to RNDIS
+and stays there until unplugged, so the pre-existing behaviour is the worst case. The
+evidence check runs again after every re-configuration (bus reset, resume), so a host
+that stopped talking is not left on a dead function.
 
 The mass-storage medium is inserted only after the host has proven the layout works,
 so a macOS host never mounts a volume that is about to disappear. Both gadget netdevs
@@ -28,8 +29,9 @@ runs this layout": f_rndis raises it at SET_CONFIGURATION, f_ecm only when the h
 selects the data interface's alternate setting 1 (a host without an ECM driver, i.e.
 Windows, configures the device and never does), and u_ether drops it on reset,
 disconnect and unbind. /sys/class/udc/<udc>/state (poll(POLLPRI) on sysfs_notify) tells
-suspend from awake time and, having shown a non-configured value after our own bind,
-that a host configured a layout without activating it. It is not updated on unbind and
+suspend from awake time where the UDC reports suspend (musb does not, so there the
+budgets are wall-clock time) and, having shown a non-configured value after our own
+bind, that a host configured a layout without activating it. It is not updated on unbind and
 on this hardware shows "default" for both a reset and a cable pull, so a layout that is
 not reconfigured within DETACH_SECONDS after the host left it counts as unplugged.
 """
@@ -57,8 +59,10 @@ NET_FUNCTIONS = {"rndis": RNDIS_FUNCTION, "ecm": ECM_FUNCTION}
 PROBE_SECONDS = float(os.environ.get("PROBE_SECONDS", "4"))  # RNDIS evidence, awake time
 ECM_SECONDS = float(os.environ.get("ECM_SECONDS", "10"))  # packets on the ECM netdev, awake time
 ENUM_SECONDS = float(os.environ.get("ENUM_SECONDS", "10"))  # host must configure a fresh layout
+ACTIVATE_SECONDS = float(os.environ.get("ACTIVATE_SECONDS", "3"))  # configured ECM must get carrier
 DETACH_SECONDS = float(os.environ.get("DETACH_SECONDS", "5"))  # reset without reconfigure = unplug
 POLL = 0.25
+IDLE_POLL = 5.0  # not configured: a state change wakes the poll anyway
 # Explicit /proc/driver/rndis-NNN path; unset = the file if exactly one instance exists.
 RNDIS_STATE_FILE = os.environ.get("RNDIS_STATE_FILE")
 
@@ -245,15 +249,29 @@ class NetFunc:
         """The host runs the current layout (carrier follows SET_CONFIGURATION / reset)."""
         return carrier(self.net)
 
-    def wait_configured(self, timeout=None):
-        """Wait until the host configures the current layout; False on timeout (seconds)."""
+    def wait_configured(self, timeout=None, activate_timeout=None):
+        """Wait until the host configures the current layout; False on timeout (seconds).
+
+        With `activate_timeout`, also give up once the host has configured the layout but
+        not activated it for that long (see configured_without_carrier()).
+        """
         deadline = None if timeout is None else time.monotonic() + timeout
+        configured_at = None
         while not self.attached():
-            if deadline is not None and time.monotonic() >= deadline:
+            now = time.monotonic()
+            if deadline is not None and now >= deadline:
                 return False
+            if activate_timeout is not None and self.configured_without_carrier():
+                if configured_at is None:
+                    configured_at = now
+                elif now - configured_at >= activate_timeout:
+                    return False
             # Snapshot before SET_CONFIGURATION: the first packet may arrive before we wake up.
             self.rx0 = rx_packets(self.net)
-            self.st.wait(POLL)
+            pause = POLL if self.st.awake() else IDLE_POLL
+            if deadline is not None:
+                pause = min(pause, max(deadline - now, POLL))
+            self.st.wait(pause)
             if not self.st.awake():
                 self.saw_reset = True
         return True
@@ -303,10 +321,15 @@ class NetFunc:
     def switch(self, net):
         """Re-enumerate; "switched" when a host runs the new layout, else "gone"."""
         self.bind(net)
-        if self.wait_configured(ENUM_SECONDS):
+        if self.wait_configured(ENUM_SECONDS, ACTIVATE_SECONDS if net == "ecm" else None):
             return "switched"
-        if net == "ecm" and self.configured_without_carrier():
-            log("host configured CDC ECM but did not activate it (no driver)")
+        if net == "ecm":
+            # The host that has just left RNDIS is most likely still there: restarting the
+            # probe would loop it through ECM forever, without the drive
+            if self.configured_without_carrier():
+                log("host configured CDC ECM but did not activate it (no driver)")
+            else:
+                log(f"no host configured the ecm layout within {ENUM_SECONDS:.0f}s")
             return self.ecm_failed()
         log(f"no host configured the {net} layout within {ENUM_SECONDS:.0f}s")
         return "gone"

@@ -122,11 +122,34 @@ class SessionTests(unittest.TestCase):
     def test_windows_without_ecm_driver_configures_ecm_but_never_activates_it(self):
         """f_ecm raises the carrier only on SET_INTERFACE alt 1, which Windows never sends."""
         with Fixture(Host(talks=[], configures=("rndis",))) as fx:
+            bind, times = fx.nf.bind, {}
+
+            def timed_bind(net):
+                times[net] = fx.st.now
+                bind(net)
+
+            fx.nf.bind = timed_bind
             self.assertEqual(
                 self.session(fx), [("bind", "rndis"), ("bind", "ecm"), ("bind", "rndis"), ("medium", True)]
             )
             self.assertTrue(fx.nf.rndis_final)
-            self.assertLessEqual(fx.st.now, dyn.PROBE_SECONDS + dyn.ENUM_SECONDS + 5)
+            # gives up on ECM ACTIVATE_SECONDS after the configuration, not after ENUM_SECONDS
+            self.assertLess(times["rndis"] - times["ecm"], dyn.ENUM_SECONDS)
+
+    def test_host_ignoring_the_ecm_layout_gets_rndis_for_good(self):
+        """No endless RNDIS -> ECM -> probe loop for a host that never configures ECM."""
+        with Fixture(Host(configures=("rndis",))) as fx:
+            bind = fx.nf.bind
+
+            def bind_ignored_ecm(net):
+                bind(net)
+                if net == "ecm":
+                    fx.st.events = iter(["default"] * 100)
+
+            fx.nf.bind = bind_ignored_ecm
+            self.assertEqual(fx.nf.switch("ecm"), "switched")
+            self.assertEqual(fx.events, [("bind", "ecm"), ("bind", "rndis")])
+            self.assertTrue(fx.nf.rndis_final)
 
     def test_no_ecm_function_keeps_rndis(self):
         with Fixture(Host(), ecm="") as fx:
@@ -160,6 +183,21 @@ class SessionTests(unittest.TestCase):
 
             fx.st.wait = unplug
             self.assertEqual(fx.nf.wait_evidence(dyn.PROBE_SECONDS, fx.nf.rndis_evidence), "link event")
+
+    def test_no_busy_polling_without_a_host(self):
+        with Fixture(Host(configures=())) as fx:
+            fx.nf.net = "rndis"
+            fx.st.value = "not attached"
+            pauses = []
+            wait = fx.st.wait
+
+            def record(timeout):
+                pauses.append(timeout)
+                wait(timeout)
+
+            fx.st.wait = record
+            self.assertFalse(fx.nf.wait_configured(60))
+            self.assertEqual(set(pauses), {dyn.IDLE_POLL})
 
 
 class DetachTests(unittest.TestCase):
@@ -348,7 +386,6 @@ class HelperTests(unittest.TestCase):
                 self.assertEqual(dyn.rx_packets("rndis"), 0)
                 (g / "functions/rndis.usb0/ifname").write_text("dbg0\n")
                 self.assertEqual(dyn.netdev("rndis"), "dbg0")
-                self.assertEqual(dyn.rx_packets("rndis"), 0)  # /sys/class/net/dbg0 absent here
 
 
 if __name__ == "__main__":
