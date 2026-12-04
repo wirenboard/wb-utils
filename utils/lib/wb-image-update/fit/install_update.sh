@@ -373,6 +373,38 @@ run_e2fsck() {
     fi
 }
 
+# The 6.8 and 6.18 kernels mark an ext4 with orphan_file as orphan_present until a clean unmount.
+# After a power loss the 5.10 bootlet kernel (WB6/WB7) refuses to mount it read-write and the
+# update stops, so drop the feature with the e2fsprogs from the new rootfs before any mount.
+remove_orphan_file_for_old_kernel() {
+    local version part rc
+    version=$(uname -r)
+    if ((${version%%.*} >= 6)); then
+        return 0
+    fi
+
+    for part in "$ROOTFS1_PART" "$ROOTFS2_PART" "$DATA_PART"; do
+        [[ -b "$part" ]] || continue
+        # dumpe2fs before 1.47 (bullseye bootlets) prints orphan_file as FEATURE_C12
+        dumpe2fs -h "$part" 2>/dev/null |
+            grep -Eq "^Filesystem features:.* (orphan_file|FEATURE_C12)( |$)" || continue
+        if grep -q "^$part " /proc/mounts; then
+            info "$part has orphan_file, but it is mounted already: leaving it as is"
+            continue
+        fi
+
+        info "Removing orphan_file from $part: kernel $version does not support it"
+        rc=0
+        run_tool e2fsck -p "$part" || rc=$?
+        # e2fsck returns 1 and 2 if some errors were fixed, it's OK for us
+        if [ "$rc" -gt 2 ]; then
+            info "WARNING: e2fsck failed on $part (code $rc), orphan_file is left"
+            continue
+        fi
+        run_tool tune2fs -O ^orphan_file "$part" || info "WARNING: failed to remove orphan_file from $part"
+    done
+}
+
 restore_mbr() {
     local mbr_backup=$1
     dd if="$mbr_backup" of="$ROOTDEV" oflag=direct conv=notrunc || true
@@ -478,7 +510,7 @@ ensure_extended_rootfs_parttable() {
     }
 
     info "Creating filesystem on reserved partition"
-    yes | mkfs.ext4 -L "reserved" -O ^has_journal -E stride=2,stripe-width=1024 -b 4096 "$EXT_RESERVED_PART" || \
+    yes | mkfs.ext4 -L "reserved" -O ^has_journal,^orphan_file -E stride=2,stripe-width=1024 -b 4096 "$EXT_RESERVED_PART" || \
         info "WARNING: failed to create filesystem on reserved partition, leaving it empty"
 
     # Brick-safety: the factory FIT is gone with the data partition, store this one right away
@@ -1444,6 +1476,7 @@ fi
 
 if flag_set from-initramfs; then
     extend_tmpfs_size
+    remove_orphan_file_for_old_kernel
     maybe_update_current_factory_tmpfs_size_fix
 fi
 
