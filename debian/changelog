@@ -1,4 +1,4 @@
-wb-utils (4.31.0) stable; urgency=medium
+wb-utils (4.32.0) stable; urgency=medium
 
   * wb-usb-otg: make the Debug Network usable from macOS: a new
     wb-usb-otg-netfunc daemon enumerates as RNDIS first, keeps it for hosts
@@ -10,7 +10,19 @@ wb-utils (4.31.0) stable; urgency=medium
   * wb-usb-otg: drop the 15-debug-network dispatcher; the shared connection now
     lives on the bridge and leases are keyed by the fixed host MAC in wb-configs
 
- -- Ilya Titov <ilya.titov@wirenboard.com>  Fri, 04 Dec 2026 10:15:20 +0300
+ -- Ilya Titov <ilya.titov@wirenboard.com>  Mon, 07 Dec 2026 19:06:00 +0300
+
+wb-utils (4.31.0) stable; urgency=medium
+
+  * Add unit tests (bats) for install_update.sh and wb-watch-update, run on
+    package build: layout detection, downgrade check, flags files, external
+    script, web update hand-off, factory FIT bookkeeping, repartition choice,
+    dispatch of the main flow
+  * install_update.sh, wb-watch-update: can be sourced for their functions
+    only; WEBUPD_DIR and OS_RELEASE_FILE can be overridden from the
+    environment (hooks for the tests, no change in normal operation)
+
+ -- Ekaterina Volkova <ekaterina.volkova@wirenboard.com>  Fri, 04 Dec 2026 11:15:00 +0300
 
 wb-utils (4.30.2) stable; urgency=medium
 

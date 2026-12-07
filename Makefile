@@ -75,6 +75,10 @@ install: build_mass_storage
 clean:
 	rm -f $(MASS_STORAGE_FNAME)
 
-.PHONY: install clean all
+test:
+	bats tests/
+	python3 -B -m unittest discover -s tests
+
+.PHONY: install clean all test
 
 # run "debuild" in chroot to make deb package
