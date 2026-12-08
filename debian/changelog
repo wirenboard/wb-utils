@@ -4,6 +4,7 @@ wb-utils (4.34.0) stable; urgency=medium
     RAM disk before flashing, do not keep it as factoryreset.original.fit
   * Extended rootfs: store the recovery FIT right after repartitioning
   * Bootlet on the 5.10 kernel: remove orphan_file before mounting
+  * A failed update in the bootlet writes its console log before rebooting
 
  -- Ekaterina Volkova <ekaterina.volkova@wirenboard.com>  Tue, 08 Dec 2026 15:12:00 +0300
 

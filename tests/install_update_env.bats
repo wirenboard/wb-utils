@@ -69,6 +69,17 @@ teardown() { teardown_install_update; }
     [[ "$output" == *"Returned from external script, exiting"* ]]
 }
 
+@test "fatal: in the bootlet the console log is written before the forced reboot" {
+    FLAGS="--from-initramfs"
+    move_log_file() { echo saved > "$BATS_TEST_TMPDIR/console.log"; }
+
+    run fatal "boom"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"!!! boom"* ]]
+    [ "$(cat "$BATS_TEST_TMPDIR/console.log")" == "saved" ]
+    called "reboot -f"
+}
+
 @test "external script: a failing script is fatal" {
     FLAGS="$FLAGS --external-script"
     echo "false" > "$WORKDIR/media/install_update.sh"

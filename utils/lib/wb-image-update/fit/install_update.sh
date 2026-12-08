@@ -59,6 +59,11 @@ fatal() {
         bash -c 'source /lib/libupdate.sh; buzzer_init; buzzer_on; sleep 1; buzzer_off' || true
 
         if ! flag_set no-reboot; then
+            # reboot -f skips the EXIT trap, which writes the console log next to the FIT
+            if declare -F move_log_file >/dev/null; then
+                move_log_file || true
+                sync
+            fi
             reboot -f
         fi
 
@@ -212,8 +217,13 @@ prepare_env() {
         else
             FINAL_CONSOLE_LOG_FILE="$(dirname "$FIT")/wb-console.log"
             if touch "$FINAL_CONSOLE_LOG_FILE" && [[ -w "$FINAL_CONSOLE_LOG_FILE" ]]; then
+                move_log_file() {
+                    cat "$TEMP_LOG_FILE" >> "$FINAL_CONSOLE_LOG_FILE"
+                    rm "$TEMP_LOG_FILE"
+                }
+
                 exec > >(tee "$TEMP_LOG_FILE") 2>&1
-                trap_add "cat '$TEMP_LOG_FILE' >> '$FINAL_CONSOLE_LOG_FILE'; rm '$TEMP_LOG_FILE'; sync; sync" EXIT
+                trap_add "move_log_file; sync; sync" EXIT
                 info "Console logging enabled; tempfile $TEMP_LOG_FILE, final file $FINAL_CONSOLE_LOG_FILE will be written on exit"
             fi
         fi
