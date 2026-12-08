@@ -158,47 +158,32 @@ teardown() { teardown_install_update; }
     [ ! -e "$(part_fs 6)/.wb-restore/factoryreset.original.fit" ]
 }
 
-@test "factory FIT: an outdated factory FIT is replaced and kept as factoryreset.original.fit" {
+@test "factory FIT: an outdated factory FIT is replaced, no copy of it is kept" {
     use_factory_fit "+single-rootfs "
     FIT_FIRMWARE_COMPATIBLE="+single-rootfs +uboot-dynamic-env "
-
-    update_current_factory_fit_if_not_compatible "single-rootfs uboot-dynamic-env"
-    [ "$(cat "$FACTORY_FIT")" == "fit $FIT" ]
-    [ "$(cat "$(part_fs 6)/.wb-restore/factoryreset.original.fit")" == "old factory fit" ]
-    not called "chattr *"
-}
-
-# free_space_kb <KB>: free space on the partition; every FIT takes 300 MB
-free_space_kb() {
-    eval "df() { printf 'Filesystem\nfs 0 0 %s 0 /\n' $1; }"
-    du() { printf '307200\t%s\n' "$2"; }
-}
-
-@test "factory FIT: without free space for a copy the old factory FIT is replaced and not kept" {
-    use_factory_fit "+single-rootfs "
-    FIT_FIRMWARE_COMPATIBLE="+single-rootfs +uboot-dynamic-env "
-    free_space_kb 2048
 
     update_current_factory_fit_if_not_compatible "single-rootfs uboot-dynamic-env"
     [ "$(cat "$FACTORY_FIT")" == "fit $FIT" ]
     [ ! -e "$(part_fs 6)/.wb-restore/factoryreset.original.fit" ]
+    not called "chattr *"
 }
 
-@test "factory FIT: an older factoryreset.original.fit gives its place to the new copy" {
+@test "factory FIT: a factoryreset.original.fit kept by an older version is left as it is" {
     use_factory_fit "+single-rootfs "
     echo "older copy" > "$(part_fs 6)/.wb-restore/factoryreset.original.fit"
     FIT_FIRMWARE_COMPATIBLE="+single-rootfs +uboot-dynamic-env "
-    free_space_kb 2048
 
     update_current_factory_fit_if_not_compatible "single-rootfs uboot-dynamic-env"
     [ "$(cat "$FACTORY_FIT")" == "fit $FIT" ]
-    [ "$(cat "$(part_fs 6)/.wb-restore/factoryreset.original.fit")" == "old factory fit" ]
+    [ "$(cat "$(part_fs 6)/.wb-restore/factoryreset.original.fit")" == "older copy" ]
 }
 
-@test "factory FIT: a FIT that does not fit even over the old one is refused" {
+@test "factory FIT: a FIT that does not fit over the old one is refused" {
     use_factory_fit "+single-rootfs "
     FIT_FIRMWARE_COMPATIBLE="+single-rootfs +uboot-dynamic-env "
-    free_space_kb 512
+    # 512 KB are free on the partition, every FIT takes 300 MB
+    df() { printf 'Filesystem\nfs 0 0 512 0 /\n'; }
+    du() { printf '307200\t%s\n' "$2"; }
 
     run update_current_factory_fit_if_not_compatible "single-rootfs uboot-dynamic-env"
     [ "$status" -ne 0 ]

@@ -4,9 +4,8 @@ wb-utils (4.31.1) stable; urgency=medium
     released with them (wb-initramfs >= 1.6.4) does not fill the Debug USB
     RAM disk
   * Factory reset: replace a factory FIT without this feature before
-    flashing; in the FW button mode reboot to go on under the new bootlet.
-    Without free space the old factory FIT is not kept as
-    factoryreset.original.fit
+    flashing; in the FW button mode reboot to go on under the new bootlet
+  * A replaced factory FIT is no longer kept as factoryreset.original.fit
   * Extended rootfs: store the recovery FIT right after repartitioning
   * Bootlet on the 5.10 kernel: remove orphan_file before mounting
 

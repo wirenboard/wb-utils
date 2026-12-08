@@ -1179,7 +1179,6 @@ update_current_factory_fit_if_not_compatible() {
     # check if current fit supports +single-rootfs feature
     wb_restore_dir="$mnt$prefix.wb-restore"
     factory_fit="$wb_restore_dir/factoryreset.fit"
-    original_factory_fit="$wb_restore_dir/factoryreset.original.fit"
 
     info "Checking, $factory_fit supports features: $fit_compat_features"
     if [[ ! -e "$factory_fit" ]]; then
@@ -1202,12 +1201,12 @@ update_current_factory_fit_if_not_compatible() {
         fw_compatible "$feature" || die "$feature is required, but not supported in $FIT! Choose another FIT"
     done
     if [[ -n "$features_unsupported" ]]; then
-        # 1 MB of the free space is left to the file system itself
+        # this FIT is written over the old factory FIT and takes its place; 1 MB of the free space
+        # is left to the file system itself
         local free_kb old_kb new_kb
         free_kb=$(($(df -Pk "$mnt" | awk 'NR==2 {print $4}') - 1024))
         old_kb=$(du -k "$factory_fit" | cut -f1)
         new_kb=$(du -k "$FIT" | cut -f1)
-        # this FIT is written over the old factory FIT and takes its place
         ((free_kb + old_kb >= new_kb)) ||
             fatal "New factory FIT needs $(((new_kb - old_kb - free_kb) / 1024 + 1)) MB more of free space"
 
@@ -1215,17 +1214,6 @@ update_current_factory_fit_if_not_compatible() {
 
         # rootfs is most of the FIT: do not put a damaged file in place of a working factory FIT
         fit_blob_verify_hash rootfs || fatal "rootfs blob hash verification failed"
-        # the copy of the old factory FIT needs space of its own; an older copy gives its place to it
-        if [[ -e "$original_factory_fit" ]]; then
-            free_kb=$((free_kb + $(du -k "$original_factory_fit" | cut -f1)))
-        fi
-        if ((free_kb >= old_kb && free_kb >= new_kb)); then
-            info "Old factory FIT will be kept as factoryreset.original.fit and will still be used to restore firmware"
-            cp "$factory_fit" "$original_factory_fit"
-            sync
-        else
-            info "WARNING: not enough free space to keep the old factory FIT as factoryreset.original.fit"
-        fi
         copy_this_fit_to_factory
         FACTORY_FIT_REPLACED=y
     else
@@ -1490,7 +1478,6 @@ check_firmware_compatible
 # stalls or is killed for lack of memory. Replace such a factory FIT before anything else is
 # changed on the eMMC and reboot: the update started again runs under the fixed bootlet. Only the
 # FW button mode runs the bootlet of the factory FIT, the other modes take it from this FIT.
-# Without free space for it the old factory FIT is not kept as factoryreset.original.fit.
 if flag_set from-initramfs && flag_set factoryreset && fw_compatible bootlet-sparse-ramdisk &&
     { flag_set force-compatible || check_compatible; }; then
     update_current_factory_fit_if_not_compatible "bootlet-sparse-ramdisk"
