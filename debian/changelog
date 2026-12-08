@@ -1,3 +1,9 @@
+wb-utils (4.27.8-wb103) stable; urgency=medium
+
+  * Grant permissions to install_update.web.flags to www-user user
+
+ -- Nikolay Korotkiy <nikolay.korotkiy@wirenboard.com>  Mon, 07 Dec 2026 16:20:00 +0400
+
 wb-utils (4.27.8-wb102) stable; urgency=medium
 
   * wb-watch-update: don't treat the retained broker uptime message as a broker
