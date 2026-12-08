@@ -201,31 +201,22 @@ prepare_env() {
         TEMP_LOG_FILE="$(mktemp)"
 
         if flag_set mass-update; then
-            FINAL_CONSOLE_LOG_DIR="$(dirname "$FIT")/logs"
-            mkdir -p "$FINAL_CONSOLE_LOG_DIR"
-            if [[ -w "$FINAL_CONSOLE_LOG_DIR" ]]; then
-
-                move_log_file() {
-                    cat "$TEMP_LOG_FILE" >> "$FINAL_CONSOLE_LOG_DIR/wb-console.$SERIAL.log"
-                    rm "$TEMP_LOG_FILE"
-                }
-
-                exec > >(tee "$TEMP_LOG_FILE") 2>&1
-                trap_add "move_log_file; sync; sync" EXIT
-                info "Console logging enabled; tempfile $TEMP_LOG_FILE, final file $FINAL_CONSOLE_LOG_DIR/wb-console.%SERIAL%.log will be written on exit"
-            fi
+            # a log for every controller: the serial number is known only when the log is written
+            FINAL_CONSOLE_LOG_FILE="$(dirname "$FIT")/logs/wb-console.%SERIAL%.log"
+            mkdir -p "$(dirname "$FINAL_CONSOLE_LOG_FILE")"
         else
             FINAL_CONSOLE_LOG_FILE="$(dirname "$FIT")/wb-console.log"
-            if touch "$FINAL_CONSOLE_LOG_FILE" && [[ -w "$FINAL_CONSOLE_LOG_FILE" ]]; then
-                move_log_file() {
-                    cat "$TEMP_LOG_FILE" >> "$FINAL_CONSOLE_LOG_FILE"
-                    rm "$TEMP_LOG_FILE"
-                }
+        fi
 
-                exec > >(tee "$TEMP_LOG_FILE") 2>&1
-                trap_add "move_log_file; sync; sync" EXIT
-                info "Console logging enabled; tempfile $TEMP_LOG_FILE, final file $FINAL_CONSOLE_LOG_FILE will be written on exit"
-            fi
+        if [[ -w "$(dirname "$FINAL_CONSOLE_LOG_FILE")" ]]; then
+            move_log_file() {
+                cat "$TEMP_LOG_FILE" >> "${FINAL_CONSOLE_LOG_FILE//%SERIAL%/$SERIAL}"
+                rm "$TEMP_LOG_FILE"
+            }
+
+            exec > >(tee "$TEMP_LOG_FILE") 2>&1
+            trap_add "move_log_file; sync; sync" EXIT
+            info "Console logging enabled; tempfile $TEMP_LOG_FILE, final file $FINAL_CONSOLE_LOG_FILE will be written on exit"
         fi
 
     fi
