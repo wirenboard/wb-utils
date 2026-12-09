@@ -59,6 +59,11 @@ fatal() {
         bash -c 'source /lib/libupdate.sh; buzzer_init; buzzer_on; sleep 1; buzzer_off' || true
 
         if ! flag_set no-reboot; then
+            # reboot -f skips the EXIT trap, which writes the console log next to the FIT
+            if declare -F move_log_file >/dev/null; then
+                move_log_file || true
+                sync
+            fi
             reboot -f
         fi
 
@@ -196,26 +201,22 @@ prepare_env() {
         TEMP_LOG_FILE="$(mktemp)"
 
         if flag_set mass-update; then
-            FINAL_CONSOLE_LOG_DIR="$(dirname "$FIT")/logs"
-            mkdir -p "$FINAL_CONSOLE_LOG_DIR"
-            if [[ -w "$FINAL_CONSOLE_LOG_DIR" ]]; then
-
-                move_log_file() {
-                    cat "$TEMP_LOG_FILE" >> "$FINAL_CONSOLE_LOG_DIR/wb-console.$SERIAL.log"
-                    rm "$TEMP_LOG_FILE"
-                }
-
-                exec > >(tee "$TEMP_LOG_FILE") 2>&1
-                trap_add "move_log_file; sync; sync" EXIT
-                info "Console logging enabled; tempfile $TEMP_LOG_FILE, final file $FINAL_CONSOLE_LOG_DIR/wb-console.%SERIAL%.log will be written on exit"
-            fi
+            # a log for every controller: the serial number is known only when the log is written
+            FINAL_CONSOLE_LOG_FILE="$(dirname "$FIT")/logs/wb-console.%SERIAL%.log"
+            mkdir -p "$(dirname "$FINAL_CONSOLE_LOG_FILE")"
         else
             FINAL_CONSOLE_LOG_FILE="$(dirname "$FIT")/wb-console.log"
-            if touch "$FINAL_CONSOLE_LOG_FILE" && [[ -w "$FINAL_CONSOLE_LOG_FILE" ]]; then
-                exec > >(tee "$TEMP_LOG_FILE") 2>&1
-                trap_add "cat '$TEMP_LOG_FILE' >> '$FINAL_CONSOLE_LOG_FILE'; rm '$TEMP_LOG_FILE'; sync; sync" EXIT
-                info "Console logging enabled; tempfile $TEMP_LOG_FILE, final file $FINAL_CONSOLE_LOG_FILE will be written on exit"
-            fi
+        fi
+
+        if [[ -w "$(dirname "$FINAL_CONSOLE_LOG_FILE")" ]]; then
+            move_log_file() {
+                cat "$TEMP_LOG_FILE" >> "${FINAL_CONSOLE_LOG_FILE//%SERIAL%/$SERIAL}"
+                rm "$TEMP_LOG_FILE"
+            }
+
+            exec > >(tee "$TEMP_LOG_FILE") 2>&1
+            trap_add "move_log_file; sync; sync" EXIT
+            info "Console logging enabled; tempfile $TEMP_LOG_FILE, final file $FINAL_CONSOLE_LOG_FILE will be written on exit"
         fi
 
     fi
@@ -373,6 +374,38 @@ run_e2fsck() {
     fi
 }
 
+# The 6.8 and 6.18 kernels mark an ext4 with orphan_file as orphan_present until a clean unmount.
+# After a power loss the 5.10 bootlet kernel (WB6/WB7) refuses to mount it read-write and the
+# update stops, so drop the feature with the e2fsprogs from the new rootfs before any mount.
+remove_orphan_file_for_old_kernel() {
+    local version part rc
+    version=$(uname -r)
+    if ((${version%%.*} >= 6)); then
+        return 0
+    fi
+
+    for part in "$ROOTFS1_PART" "$ROOTFS2_PART" "$DATA_PART"; do
+        [[ -b "$part" ]] || continue
+        # dumpe2fs before 1.47 (bullseye bootlets) prints orphan_file as FEATURE_C12
+        dumpe2fs -h "$part" 2>/dev/null |
+            grep -Eq "^Filesystem features:.* (orphan_file|FEATURE_C12)( |$)" || continue
+        if grep -q "^$part " /proc/mounts; then
+            info "$part has orphan_file, but it is mounted already: leaving it as is"
+            continue
+        fi
+
+        info "Removing orphan_file from $part: kernel $version does not support it"
+        rc=0
+        run_tool e2fsck -p "$part" || rc=$?
+        # e2fsck returns 1 and 2 if some errors were fixed, it's OK for us
+        if [ "$rc" -gt 2 ]; then
+            info "WARNING: e2fsck failed on $part (code $rc), orphan_file is left"
+            continue
+        fi
+        run_tool tune2fs -O ^orphan_file "$part" || info "WARNING: failed to remove orphan_file from $part"
+    done
+}
+
 restore_mbr() {
     local mbr_backup=$1
     dd if="$mbr_backup" of="$ROOTDEV" oflag=direct conv=notrunc || true
@@ -478,8 +511,11 @@ ensure_extended_rootfs_parttable() {
     }
 
     info "Creating filesystem on reserved partition"
-    yes | mkfs.ext4 -L "reserved" -O ^has_journal -E stride=2,stripe-width=1024 -b 4096 "$EXT_RESERVED_PART" || \
+    yes | mkfs.ext4 -L "reserved" -O ^has_journal,^orphan_file -E stride=2,stripe-width=1024 -b 4096 "$EXT_RESERVED_PART" || \
         info "WARNING: failed to create filesystem on reserved partition, leaving it empty"
+
+    # Brick-safety: the factory FIT is gone with the data partition, store this one right away
+    update_current_factory_fit_if_not_compatible ""
 
     info "Repartition is done!"
 }
@@ -1144,7 +1180,6 @@ update_current_factory_fit_if_not_compatible() {
     # check if current fit supports +single-rootfs feature
     wb_restore_dir="$mnt$prefix.wb-restore"
     factory_fit="$wb_restore_dir/factoryreset.fit"
-    original_factory_fit="$wb_restore_dir/factoryreset.original.fit"
 
     info "Checking, $factory_fit supports features: $fit_compat_features"
     if [[ ! -e "$factory_fit" ]]; then
@@ -1167,12 +1202,21 @@ update_current_factory_fit_if_not_compatible() {
         fw_compatible "$feature" || die "$feature is required, but not supported in $FIT! Choose another FIT"
     done
     if [[ -n "$features_unsupported" ]]; then
-        info "Storing this update as factory FIT to use as bootlet (supports $fit_compat_features)"
-        info "Old factory FIT will be kept as factoryreset.original.fit and will still be used to restore firmware"
+        # this FIT is written over the old factory FIT and takes its place; 1 MB of the free space
+        # is left to the file system itself
+        local free_kb old_kb new_kb
+        free_kb=$(($(df -Pk "$mnt" | awk 'NR==2 {print $4}') - 1024))
+        old_kb=$(du -k "$factory_fit" | cut -f1)
+        new_kb=$(du -k "$FIT" | cut -f1)
+        ((free_kb + old_kb >= new_kb)) ||
+            fatal "New factory FIT needs $(((new_kb - old_kb - free_kb) / 1024 + 1)) MB more of free space"
 
-        cp "$factory_fit" "$original_factory_fit"
-        sync
+        info "Storing this update as factory FIT to use as bootlet (supports $fit_compat_features)"
+
+        # rootfs is most of the FIT: do not put a damaged file in place of a working factory FIT
+        fit_blob_verify_hash rootfs || fatal "rootfs blob hash verification failed"
         copy_this_fit_to_factory
+        FACTORY_FIT_REPLACED=y
     else
         info "Current factory FIT supports: $fit_compat_features, keeping it"
     fi
@@ -1425,10 +1469,25 @@ fi
 
 if flag_set from-initramfs; then
     extend_tmpfs_size
+    remove_orphan_file_for_old_kernel
     maybe_update_current_factory_tmpfs_size_fix
 fi
 
 check_firmware_compatible
+
+# The bootlet of the factory FIT may fill the Debug USB RAM disk, and then this very installation
+# stalls or is killed for lack of memory. Replace such a factory FIT before anything else is
+# changed on the eMMC and reboot: the update started again runs under the fixed bootlet. Only the
+# FW button mode runs the bootlet of the factory FIT, the other modes take it from this FIT.
+if flag_set from-initramfs && flag_set factoryreset && fw_compatible bootlet-sparse-ramdisk &&
+    { flag_set force-compatible || check_compatible; }; then
+    update_current_factory_fit_if_not_compatible "bootlet-sparse-ramdisk"
+    if [[ -n "$FACTORY_FIT_REPLACED" ]] && grep -q "bootmode=update_auto" /proc/cmdline; then
+        info "Factory FIT is replaced, nothing is installed yet: start the firmware update once more"
+        trap_add maybe_reboot EXIT
+        exit 0
+    fi
+fi
 
 if flag_set factoryreset; then
     if ! flag_set from-initramfs; then
