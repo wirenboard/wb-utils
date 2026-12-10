@@ -267,6 +267,7 @@ enable_profile() {
     # and FunctionFS of 5.10 rejects its descriptors.
     if [ ! -d ${USBGADGET_CONFIG}/msos20 ]; then
         log "no MS OS 2.0 support in the kernel, WinUSB stub skipped"
+        systemctl stop wb-usb-otg-winusb.service # left from an earlier version
     elif systemctl restart wb-usb-otg-winusb.service; then
         WINUSB_FUNCTION="ffs.${FFS_WINUSB_NAME}"
     else
