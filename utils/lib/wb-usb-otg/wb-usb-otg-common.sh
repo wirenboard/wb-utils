@@ -75,13 +75,27 @@ setup_usb() {
     echo 250 > ${USBGADGET_CONFIG}/configs/c.1/MaxPower
 }
 
+host_mac() {
+    # Globally administered, so that hosts name the interface eth*: Android brings up only
+    # eth* interfaces, and a locally administered MAC makes Linux name it usb*. 00:86 is the
+    # prefix of the MACs wb-gen-serial generates, 45 marks the Debug Network host side.
+    local sn hash
+    sn=$(tr -d '\0' < "${SHORT_SN_FILE}" 2>/dev/null)
+    if [ -z "${sn}" ]; then
+        echo "1a:55:89:a2:69:44"
+        return
+    fi
+    hash=$(echo -n "${sn}" | md5sum)
+    echo "00:86:45:${hash:0:2}:${hash:2:2}:${hash:4:2}"
+}
+
 setup_rndis() {
     mkdir -p ${USBGADGET_CONFIG}/functions/rndis.$USBDEV
     echo RNDIS   > ${USBGADGET_CONFIG}/functions/rndis.$USBDEV/os_desc/interface.rndis/compatible_id
     echo 5162001 > ${USBGADGET_CONFIG}/functions/rndis.$USBDEV/os_desc/interface.rndis/sub_compatible_id  # to match Windows
     # fixed macs (to prevent randomly generating on each modprobe)
     # https://www.kernel.org/doc/Documentation/usb/gadget-testing.txt for more info
-    echo "1a:55:89:a2:69:44" > ${USBGADGET_CONFIG}/functions/rndis.$USBDEV/host_addr
+    host_mac > ${USBGADGET_CONFIG}/functions/rndis.$USBDEV/host_addr
     echo "1a:55:89:a2:69:43" > ${USBGADGET_CONFIG}/functions/rndis.$USBDEV/dev_addr
     echo $RNDIS_IFNAME > ${USBGADGET_CONFIG}/functions/rndis.$USBDEV/ifname
 }

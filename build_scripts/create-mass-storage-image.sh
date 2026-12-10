@@ -22,4 +22,7 @@ fi
 echo "$IMAGE_FNAME: $size*$BS"
 dd if=/dev/zero of="$IMAGE_FNAME" bs=$BS seek=$size count=0
 mformat -i "$IMAGE_FNAME" -T $size -M $BS -v "WIRENBOARD"
+# mformat leaves a bogus partition entry (from sector 0, larger than the image): Android
+# offers to format such a drive. Keep a plain FAT without a partition table.
+dd if=/dev/zero of="$IMAGE_FNAME" bs=1 seek=446 count=64 conv=notrunc status=none
 GLOBIGNORE=$GLOBIGNORE; mcopy -i "$IMAGE_FNAME" "$CONTENTS_DIR"* ::

@@ -1,3 +1,12 @@
+wb-utils (4.35.0) stable; urgency=medium
+
+  * wb-usb-otg: make the Debug Network work on Android: give the host a
+    globally administered MAC (unique per controller), so that the host names
+    the interface eth* and Android brings it up; the virtual drive no longer
+    carries a bogus partition entry, for which Android offered to format it
+
+ -- Ilya Titov <ilya.titov@wirenboard.com>  Thu, 10 Dec 2026 12:46:51 +0300
+
 wb-utils (4.34.1) stable; urgency=medium
 
   * wb-usb-otg: don't start the WinUSB stub on kernels without MS OS 2.0
