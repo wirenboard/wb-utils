@@ -263,7 +263,12 @@ enable_profile() {
     # The unit is restarted here because stopping wb-usb-otg removes the gadget directory
     # together with functions/ffs.*; Type=notify => restart returns once the descriptors
     # have been written. The network and the drive do not depend on this function.
-    if systemctl restart wb-usb-otg-winusb.service; then
+    # Without MS OS 2.0 (older kernels) Windows gets no device path for the stub anyway,
+    # and FunctionFS of 5.10 rejects its descriptors.
+    if [ ! -d ${USBGADGET_CONFIG}/msos20 ]; then
+        log "no MS OS 2.0 support in the kernel, WinUSB stub skipped"
+        systemctl stop wb-usb-otg-winusb.service # left from an earlier version
+    elif systemctl restart wb-usb-otg-winusb.service; then
         WINUSB_FUNCTION="ffs.${FFS_WINUSB_NAME}"
     else
         log "wb-usb-otg-winusb.service failed, WebUSB landing page will not work on Windows"
