@@ -72,7 +72,8 @@ to_upper() {
 }
 
 to_upper_snake() {
-	tr 'a-z-' 'A-Z_' <<<"$1"
+	local s="${1^^}"
+	echo "${s//-/_}"
 }
 
 # Join array to string

@@ -1,16 +1,10 @@
 #!/bin/bash
 
 bin2ulong() {
-	local -a bytes
-
-	od -A n -t u1 |
-	split_each 4 | {
-		local -a ulongs
-		while read -r -a bytes; do
-			ulongs+=("$((bytes[0]<<24 | bytes[1]<<16 | bytes[2]<<8 | bytes[3]))");
-		done;
-		echo "${ulongs[@]}"
-	}
+	# -v: print repeated lines instead of collapsing them into '*'
+	local -a ulongs
+	read -r -d '' -a ulongs < <(od -v -A n -t u4 --endian=big) || :  # read returns 1 at EOF
+	echo "${ulongs[@]}"
 }
 
 # Returns Nth line of the input
@@ -43,8 +37,8 @@ split_each() {
 # TODO: there is a better solution to use native dtc
 # heuristics and not to confuse user
 guess_data_type() {
-	which file >/dev/null || echo "int"
-	local guess=`cat | head -c -1 | file -e apptype -e compress -e elf -e encoding \
+	command -v file >/dev/null || echo "int"
+	local guess=`head -c -1 | file -e apptype -e compress -e elf -e encoding \
 	        -e soft -e tar -`
 	case $guess in *ASCII*) echo "string" ;; *) echo "int" ;; esac
 }
@@ -60,7 +54,7 @@ __of_node_path() {
 	local node="$1"
 
 	[[ "${node#/sys/firmware}" == "$node" ]] && node="/proc/device-tree/$node"
-	readlink -f "$node"
+	echo "$node"
 }
 
 # Get raw value of property
@@ -114,7 +108,7 @@ of_has_prop() {
 #	node
 #	property
 of_get_prop_ulong() {
-	__of_get_prop "$1" "$2" | bin2ulong
+	bin2ulong < "$(__of_node_path "$1")/$2"
 }
 
 # Get string value of property
@@ -123,7 +117,10 @@ of_get_prop_ulong() {
 #	property
 of_get_prop_str() {
 	# remove trailing null-character, replace other with space
-	__of_get_prop "$1" "$2" | sed 's/\x0$//g' | tr '\000' ' '
+	local -a strs
+	mapfile -d '' -t strs < "$(__of_node_path "$1")/$2" || return
+	local IFS=' '
+	printf '%s' "${strs[*]}"
 }
 
 # Get string or int value of property based on
@@ -132,7 +129,7 @@ of_get_prop_str() {
 #   node
 #   property
 of_get_prop_auto() {
-	case `__of_get_prop "$1" "$2" | guess_data_type` in
+	case $(guess_data_type < "$(__of_node_path "$1")/$2") in
 	  int)
 	    of_get_prop_ulong "$1" "$2"
 	    ;;
